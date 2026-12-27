@@ -1,0 +1,6 @@
+{
+ "steps": ["shaders", "settings", "audio", "quality", "textures"],
+ "shaders": {"from": ["d3d11"]},
+ "settings": {"graphics_apis": [11]},
+ "textures": {"scale": 1.0, "block": [4, 4], "quality": "fast"}
+}

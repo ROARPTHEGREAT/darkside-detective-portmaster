@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<gameList>
+  <game>
+    <path>./The Darkside Detective.sh</path>
+    <name>The Darkside Detective</name>
+    <desc>Detective Francis McQueen and Officer Dooley investigate the paranormal cases of Twin Lakes in this comedic pixel-art point-and-click adventure.</desc>
+    <releasedate>20170727T000000</releasedate>
+    <developer>Spooky Doorway</developer>
+    <genre>Adventure</genre>
+  </game>
+</gameList>

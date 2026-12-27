@@ -1,0 +1,34 @@
+{
+    "version": 4,
+    "name": "darksidedetective.zip",
+    "items": [
+        "The Darkside Detective.sh",
+        "darksidedetective"
+    ],
+    "items_opt": null,
+    "attr": {
+        "title": "The Darkside Detective",
+        "porter": [],
+        "desc": "Detective Francis McQueen and Officer Dooley investigate the paranormal cases of Twin Lakes in this comedic pixel-art point-and-click adventure.",
+        "desc_md": null,
+        "inst": "Copy the whole Windows game folder (with thedarksidedetective.exe, thedarksidedetective_Data and MonoBleedingEdge) into ports/darksidedetective/gamedata/. The first launch converts the game on the handheld, once, with about 2 GB free on the card besides the game. No Wi-Fi needed.",
+        "inst_md": null,
+        "genres": [
+            "adventure"
+        ],
+        "image": {
+            "screenshot": "screenshot.png",
+            "cover": "cover.png"
+        },
+        "rtr": false,
+        "exp": true,
+        "runtime": [],
+        "store": [],
+        "availability": "paid",
+        "reqs": [],
+        "arch": [
+            "aarch64"
+        ],
+        "min_glibc": "2.30"
+    }
+}

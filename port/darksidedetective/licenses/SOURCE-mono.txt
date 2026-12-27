@@ -1,0 +1,7 @@
+setup/mono64/2019.4/libmonobdwgc-2.0.so and libMonoPosixHelper.so: Unity's Mono, built for aarch64 Linux.
+Source: https://github.com/Unity-Technologies/mono
+  branch unity-2019.4-mbe, commit 5c72e2513122ba54eb1dcaef03df123ca1a2809b
+  external/bdwgc       f19e5f4d2ad311c6d2c7126e40873714f184890e
+  libatomic_ops        46722271b57ce1dccf8440cd53fe894ed355c282
+Compiler: zig cc, -target aarch64-linux-gnu.2.30, -O2, without source changes; the configuration
+headers (config.h and the like) were written for this target.

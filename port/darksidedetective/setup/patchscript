@@ -1,0 +1,211 @@
+#!/bin/bash
+# First-run setup on the handheld, run by the launcher through PortMaster's patcher: builds The Darkside
+# Detective for Unity's 64-bit (arm64) Android player from the player's own Windows copy in
+# ports/darksidedetective/gamedata/ (the game's folder, or a .zip of it):
+#   1. the game's data folder (thedarksidedetective_Data)
+#   2. Unity's arm64 Android player 2019.4.18f1, from donor/. Nothing is downloaded
+#   3. the conversion (pmu convert: D3D11 shaders to GLES3, settings, audio, textures to ASTC)
+#   4. the APK + OBB the player reads (pmu android-data --mono64)
+#   5. installing: the player's libraries, the Mono bridge (as libil2cpp.so) and runtime, the game
+# Settings: setup/setup.env. Every step can be interrupted (battery, power button): the next launch continues
+# where it stopped. Log: ports/darksidedetective/patchlog.txt. A line "PATCH_FAIL_MSG:<text>" says why the setup
+# failed (PortMaster's patcher protocol).
+# Made from portmaster-unity's mono-arm64 setup template (MIT), by way of the GRIS port's.
+# Paths relative to the port folder (GAMEDIR=.): on some kernels (Knulli on Allwinner A133P) a freed page
+# that starts with an absolute path on the card (pipes leave them) can deadlock its FUSE driver. The script
+# runs on by its relative name (bash starts its error messages with it), under its own process name
+G0=${GAMEDIR:?}; cd "$G0" || { echo "PATCH_FAIL_MSG:Cannot open ports/${G0##*/}."; exit 1; }
+case $0 in "$G0"/*) exec "$BASH" "./${0#"$G0"/}" "$@";; esac
+{ printf %s "${0##*/}" > /proc/$$/comm; } 2>/dev/null; GAMEDIR=.
+S="$GAMEDIR/setup"; GD="$GAMEDIR/gamedata"; W="$GD/.setup64"
+. "$S/setup.env"
+
+exec > >(tee -a "$GAMEDIR/patchlog.txt") 2>&1
+echo "=== $(date) $PORT_TITLE setup ==="
+fail() { echo "PATCH_FAIL_MSG:$1"; echo "Setup failed: $1"; echo "Patching process failed!"; exit 1; }
+step() { echo; echo "== $(date +%H:%M:%S) $*"; }
+hook() {                                # the port's own step at a fixed point (setup/hooks/<name>)
+  [ -f "$S/hooks/$1" ] || return 0
+  step "$PORT_TITLE: $1"
+  . "$S/hooks/$1" || fail "The port's $1 step failed (see patchlog.txt)."
+}
+lower() { echo "$1" | tr 'A-Z' 'a-z'; }
+free_mb() { df -Pm "$GD" | awk 'NR==2{print $4}'; }
+room() { local f; f=$(free_mb); [ -z "$f" ] || [ "$f" -gt "$1" ]; }   # room <MB>: that much free (or unknown)
+mkdir -p "$W" || fail "Cannot write to ports/$PORT_NAME/gamedata."
+echo "RAM $(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo 2>/dev/null) MB, swap $(awk '/SwapTotal/{print int($2/1024)}' /proc/meminfo 2>/dev/null) MB, free on the card $(free_mb) MB"
+export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
+
+# ---- the setup's tools: setup/pmu, one static aarch64 program (portmaster-unity's setup-rs)
+chmod +x "$S/pmu" 2>/dev/null
+"$S/pmu" >/dev/null 2>&1; [ $? = 2 ] || fail "The setup's tools (setup/pmu) do not run on this system (see patchlog.txt)."
+pm() { "$S/pmu" "$@"; }
+
+# ---- answers to the port's questions: kept from the first run, else PortMaster's patcher (<ID> in
+# the environment), else setup.txt (<id>=<value>, older PortMaster), else the default
+CONVERT_SET=(); : > "$W/answers.env.new"
+for id in $QUESTIONS; do
+  eval "opts=\$Q_${id}_OPTIONS def=\$Q_${id}_DEFAULT qset=\$Q_${id}_SET qenv=\$Q_${id}_ENV"
+  v=$(cat "$W/answers/$id" 2>/dev/null)
+  [ -n "$v" ] || v=${!id}
+  [ -n "$v" ] || v=$(sed -n "s/^[[:space:]]*$(lower "$id")[[:space:]]*=[[:space:]]*\([A-Za-z0-9._:+-]*\).*/\1/p" "$GAMEDIR/setup.txt" 2>/dev/null | tail -1)
+  case " $opts " in *" $v "*) ;; *) v=$def;; esac
+  mkdir -p "$W/answers"; echo "$v" > "$W/answers/$id"
+  echo "$id: $v"
+  [ -n "$qset" ] && CONVERT_SET+=(--set "$qset=$v")
+  [ -n "$qenv" ] && echo "export $qenv='$v'" >> "$W/answers.env.new"
+done
+mv -f "$W/answers.env.new" "$W/answers.env"
+
+# ---- 1. the game's data folder: from the folder the player copied, or a .zip of it
+find_data() {   # find_data <dir>: the first folder named $GAME_DATA under <dir> with Unity's files
+  find "$1" -maxdepth 6 -name .setup64 -prune -o -type d -name "$GAME_DATA" -print 2>/dev/null | while read -r d; do
+    if [ -f "$d/globalgamemanagers" ]; then echo "$d"; break; fi
+  done
+}
+if [ ! -f "$W/.step_game" ]; then
+  D=$(find_data "$GD")
+  if [ -z "$D" ]; then
+    for z in "$GD"/*.zip "$GD"/*.ZIP; do
+      [ -f "$z" ] || continue
+      room "$((SETUP_SPACE_MB + GAME_SIZE_MB))" || fail "Unpacking the game needs about $((SETUP_SPACE_MB + GAME_SIZE_MB)) MB free on the card ($(free_mb) MB free)."
+      step "unpacking $(basename "$z")"
+      rm -rf "$W/unzipped"; mkdir -p "$W/unzipped"
+      unzip -q -o "$z" -d "$W/unzipped" || fail "Could not unpack $(basename "$z"). Copy the unpacked game folder instead."
+      D=$(find_data "$W/unzipped"); [ -n "$D" ] && break
+    done
+  fi
+  [ -n "$D" ] || fail "Put $GAME_WHAT in ports/$PORT_NAME/gamedata, then launch again."
+  echo "the game's data: ${D#$GAMEDIR/}"
+  V=$(pm version "$D") || fail "This is not a Unity game's data folder the setup can read: ${D#$GAMEDIR/}."
+  case "$V" in *"not supported"*) fail "Your copy was built with Unity ${V%% *}, which the converter does not support.";; esac
+  V=${V%% *}
+  echo "Unity $V"
+  case " $UNITY_VERSIONS " in *" $V "*) ;; *)
+    fail "This port is made for $PORT_TITLE built with Unity $UNITY_VERSIONS; your copy was built with Unity $V (another version of the game?).";;
+  esac
+  [ -d "$(dirname "$D")/MonoBleedingEdge/etc" ] || fail "The game's MonoBleedingEdge folder is missing: copy the whole game folder (the one with thedarksidedetective.exe) into ports/$PORT_NAME/gamedata."
+  echo "$D" > "$W/.data"; echo "$V" > "$W/.version"
+  touch "$W/.step_game"
+fi
+D=$(cat "$W/.data"); V=$(cat "$W/.version")
+D=${D/#"$G0"\//./}                      # (a setup begun by an older release kept the absolute path)
+
+# ---- 2. Unity's Android player, from the port's donors (donor/: small games of the port's own built with
+# that Unity version by portmaster-unity's tools/donor, whose APKs carry the player). The setup never
+# downloads Unity's player.
+DONOR_DIR="$GAMEDIR/donor"
+PV=$PLAYER_VERSION
+donor() {   # donor <backend> <abi>: the port's donor of Unity $PV for that player, in DONOR
+  local a=$2; case "$a" in armeabi-v7a) a=armv7;; arm64-v8a) a=arm64;; esac
+  DONOR="$DONOR_DIR/donor-$PV-$1-$a.apk"
+  [ -f "$DONOR" ] || fail "This port ships no donor of Unity $PV ($1, $2): donor/$(basename "$DONOR") is missing, and the setup never downloads Unity's player."
+}
+P="$W/player"
+if [ ! -f "$W/.step_player" ]; then
+  rm -rf "$P"
+  donor "$PLAYER_BACKEND" "$PLAYER_ABI"; apks=(--apk "$DONOR")
+  donor mono armeabi-v7a; apks+=(--apk "$DONOR")        # (its engine modules: an IL2CPP donor has none)
+  step "Unity's 64-bit Android player $PV, from the port's donors"
+  pm player donor "$PV" "$P" --backend "$PLAYER_BACKEND" --abi "$PLAYER_ABI" --managed "${apks[@]}" \
+    || fail "Could not unpack Unity's player from the port's donors (see patchlog.txt)."
+  for kv in $PLAYER_SHA256; do
+    f=${kv%%=*}; h=${kv#*=}
+    got=$(sha256sum "$P/Variations/$PLAYER_BACKEND/Release/Libs/$PLAYER_ABI/$f" 2>/dev/null | cut -d' ' -f1)
+    [ "$got" = "$h" ] || fail "Unity's player file $f is not the one this port was made with (checksum)."
+  done
+  touch "$W/.step_player"
+fi
+
+# ---- 3. the conversion
+if [ ! -f "$W/.step_convert" ]; then
+  hook pre_convert
+  room "$SETUP_SPACE_MB" || fail "Converting the game needs about $SETUP_SPACE_MB MB free on the card ($(free_mb) MB free)."
+  chmod +x "$S/pmhlslcc"; export PMHLSLCC="$S/pmhlslcc"
+  step "converting the game (if this is interrupted, the next launch continues where it stopped)"
+  pm convert "$D" --config "$S/convert.json" "${CONVERT_SET[@]}" \
+    || fail "Converting the game's files failed (see patchlog.txt). Launch again to continue."
+  touch "$W/.step_convert"
+fi
+
+# ---- 3b. the pad: the game's InControl.dll was compiled for Windows and always names its platform "Windows ...", so on
+# the Android player it takes the Windows pad profiles, whose numbers for the right stick, the d-pad, Start and Select
+# are not Android's. Its one string "Windows " (UTF-16, at a known place in version 2.17.0.4323) becomes "Android ".
+if [ ! -f "$W/.step_pad" ]; then
+  I="$D/Managed/InControl.dll"; at=573716
+  have=$(dd if="$I" bs=1 skip=$at count=16 2>/dev/null | od -An -v -tx1 | tr -d ' \n')
+  case "$have" in
+    570069006e0064006f00770073002000)
+      printf 'A\000n\000d\000r\000o\000i\000d\000' | dd of="$I" bs=1 seek=$at conv=notrunc 2>/dev/null ||
+        fail "InControl.dll could not be changed. Is the card full or read-only?"
+      echo "pad: InControl takes its Android profiles" ;;
+    41006e00640072006f00690064002000) echo "pad: InControl is already changed" ;;
+    *) echo "WARNING: this InControl.dll is not the one of version 2.17.0.4323: left as it is. The right stick, the d-pad and Start may not work." ;;
+  esac
+  touch "$W/.step_pad"
+fi
+
+# ---- 4. what Unity's Android player reads: APK + OBB (the data's files are moved into them)
+if [ ! -f "$W/.step_package" ]; then
+  step "packing the game for the player"
+  args=(--src "$D" --pkg "$P" --mono64 --out "$W/android" --name "$APK_NAME" --package "$PACKAGE" --swappy "$SWAPPY"
+        --consume-src --verify-bundles 2 --pack all --streaming-assets "$STREAMING_ASSETS"
+        "${ANDROID_DATA_ARGS[@]}")
+  pm android-data "${args[@]}" || fail "Packing the game failed (see patchlog.txt). Launch again to continue."
+  touch "$W/.step_package"
+fi
+
+# ---- 5. into place: the IL2CPP player's libraries, the Mono bridge as its libil2cpp.so with Mono's
+# runtime (setup/mono64/<line>/, built for the game's Unity line), and the APK, OBB, Mono's config
+step "installing"
+Z="$W/android/zip"
+L="$P/Variations/$PLAYER_BACKEND/Release/Libs/$PLAYER_ABI"
+line=$(echo "$V" | sed -E 's/^([0-9]+\.[0-9]+).*/\1/')
+M="$S/mono64/$line"
+[ -f "$M/libmonobdwgc-2.0.so" ] && [ -f "$M/libil2cpp.so" ] || fail "This release has no Mono runtime for Unity $line (setup/mono64)."
+mkdir -p "$GAMEDIR/lib"
+rm -f "$GAMEDIR/lib/"*.so
+for f in "$L"/*.so; do
+  [ -f "$f" ] || continue
+  [ "$(basename "$f")" = libil2cpp.so ] && continue
+  cp "$f" "$GAMEDIR/lib/" || fail "Could not install Unity's player."
+done
+for f in "$M"/*.so; do cp "$f" "$GAMEDIR/lib/" || fail "Could not install the Mono runtime."; done
+[ -f "$GAMEDIR/lib/libunity.so" ] || fail "Unity's player is incomplete (see patchlog.txt)."
+[ -d "$Z/assets" ] && rm -rf "$GAMEDIR/assets"        # (an interrupted install moved it already)
+# Game_Data/ (StreamingAssets as files, the data folder's own files): the new ones replace the old;
+# files the game wrote there stay
+if [ -d "$Z/Game_Data" ] && [ -d "$GAMEDIR/Game_Data" ]; then
+  rm -rf "$GAMEDIR/Game_Data/StreamingAssets"
+  for f in "$Z/Game_Data"/*; do
+    [ -e "$f" ] || continue
+    rm -rf "$GAMEDIR/Game_Data/$(basename "$f")"
+    mv -f "$f" "$GAMEDIR/Game_Data/" || fail "Could not install $(basename "$f")."
+  done
+  rm -rf "$Z/Game_Data"
+fi
+for f in "$Z"/*; do
+  [ -e "$f" ] || continue
+  mv -f "$f" "$GAMEDIR/" || fail "Could not install $(basename "$f")."
+done
+cp "$W/answers.env" "$GAMEDIR/answers.env"
+hook post_install
+# the copy of the game the setup used up (its files went into the APK and OBB), and the tools
+top=${D#$GD/}; top=${top%%/*}
+case "$D" in "$W"/*) ;; *) [ -n "$top" ] && [ "$top" != "$(basename "$W")" ] && rm -rf "${GD:?}/$top";; esac
+cp "$S/setup.env" "$GAMEDIR/.setup.env.used" 2>/dev/null
+sync
+touch "$GAMEDIR/$READY"
+sync
+rm -rf "$W" "$S" "$DONOR_DIR"
+# the .zip the setup unpacked is not needed any more: removed, as PortMaster ports' setups do, unless setup.txt
+# says keep_installers=1
+keep=$(sed -n 's/^[[:space:]]*keep_installers[[:space:]]*=[[:space:]]*\([01]\).*/\1/p' "$GAMEDIR/setup.txt" 2>/dev/null | tail -1)
+for a in "$GD"/*.zip; do
+  [ -f "$a" ] || continue
+  if [ "$keep" = 1 ]; then echo "kept $(basename "$a") (keep_installers=1)"; continue; fi
+  echo "removing $(basename "$a"): not needed to play (keep_installers=1 in setup.txt keeps it)"
+  rm -f "$a"
+done
+sync
+step "setup finished: $(du -sm "$GAMEDIR" | cut -f1) MB."
