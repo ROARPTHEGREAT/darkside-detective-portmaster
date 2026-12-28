@@ -12,7 +12,7 @@ A [PortMaster](https://portmaster.games) port by [ROARPTHEGREAT](https://github.
 
 <a href="https://store.steampowered.com/app/368390/"><img src="https://cdn.cloudflare.steamstatic.com/steam/apps/368390/header.jpg" alt="The Darkside Detective banner" width="460"></a>
 
-[**Download**](https://github.com/ROARPTHEGREAT/darkside-detective-portmaster/releases/latest) &nbsp;·&nbsp; [**Install**](#install) &nbsp;·&nbsp; [**Wiki guide**](https://github.com/ROARPTHEGREAT/ROARPTHEGREAT/wiki/The-Darkside-Detective) &nbsp;·&nbsp; [**Report a problem**](https://github.com/ROARPTHEGREAT/darkside-detective-portmaster/issues) &nbsp;·&nbsp; [**More ports**](#more-ports)
+[**Download**](https://github.com/ROARPTHEGREAT/darkside-detective-portmaster/releases/latest) &nbsp;·&nbsp; [**Install**](#install) &nbsp;·&nbsp; [**Wiki**](https://github.com/ROARPTHEGREAT/darkside-detective-portmaster/wiki) &nbsp;·&nbsp; [**Report a problem**](https://github.com/ROARPTHEGREAT/darkside-detective-portmaster/issues) &nbsp;·&nbsp; [**More ports**](#more-ports)
 
 </div>
 
